@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { api } from '../lib/api.js'
 import { localTZ } from '../lib/format.js'
-import { registerCustom } from '../lib/exercises.js'
+import { registerCustom, registerLibrary, usedDefinitions } from '../lib/exercises.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
 import { shouldClearExpiredProfile, shouldResetOwnedState } from '../lib/state-owner.js'
@@ -9,6 +9,7 @@ import { shouldAcceptRemoteState } from '../lib/state-sync.js'
 
 const KEY = 'gym_state_v1'
 const OWNER_KEY = 'gym_state_owner_v1'
+const DEFINITIONS = 'gym_used_exercises_v1'
 export const DEF = {
   unit: 'kg', restSec: 90, sound: true, keepAwake: true, lang: 'es',
   theme: 'dark', accent: 'lime', body: 'male', targetW: null,
@@ -38,6 +39,29 @@ export const useStore = create((set, get) => {
   let pushInFlight = null
   let pushQueued = false
   let mutationGeneration = 0
+  let libraryRequest = 0
+  let hasLibrary = false
+
+  // The full library lives in memory only while this account is signed in.
+  // Keep just the definitions needed by this device's offline workout log.
+  try {
+    const saved = JSON.parse(localStorage.getItem(DEFINITIONS))
+    const owner = localStorage.getItem(OWNER_KEY)
+    if (owner && saved?.owner === owner && JSON.parse(localStorage.getItem('gym_user'))?.id === owner) {
+      registerLibrary(saved)
+    }
+  } catch { /* optional offline labels */ }
+
+  const rememberUsed = S => {
+    if (!hasLibrary) return
+    const owner = get().user?.id
+    if (!owner || localStorage.getItem(OWNER_KEY) !== owner) return
+    try {
+      const exercises = usedDefinitions(S)
+      if (exercises.length) localStorage.setItem(DEFINITIONS, JSON.stringify({ owner, version: 1, exercises }))
+      else localStorage.removeItem(DEFINITIONS)
+    } catch { /* storage full — syncing the workout takes priority */ }
+  }
 
   // Mobile build: mirror the state into a file in the app's data directory (survives WebView
   // storage eviction) and keep the native reminder schedule in step with the weekly plan.
@@ -50,6 +74,7 @@ export const useStore = create((set, get) => {
     if (touch) S._ts = Date.now()
     registerCustom(S.customEx)
     localStorage.setItem(KEY, JSON.stringify(S))
+    rememberUsed(S)
     set({ S })
     if (MOBILE) nativePersist()
     if (push && get().user) {
@@ -111,7 +136,37 @@ export const useStore = create((set, get) => {
     isGuest: () => localStorage.getItem('gym_guest') === '1',
     setGuest(v) { if (v) localStorage.setItem('gym_guest', '1'); else localStorage.removeItem('gym_guest'); set({}) },
 
+    libraryStatus: 'idle',
+    async refreshLibrary() {
+      const owner = get().user?.id
+      if (!owner || DEMO || MOBILE) return
+      const request = ++libraryRequest
+      set({ libraryStatus: 'loading' })
+      try {
+        const data = await api('/api/exercise-library', { cache: 'no-store' })
+        if (request !== libraryRequest || get().user?.id !== owner || localStorage.getItem(OWNER_KEY) !== owner) return
+        registerLibrary(data)
+        hasLibrary = !!data.exercises?.length
+        if (!hasLibrary) localStorage.removeItem(DEFINITIONS)
+        rememberUsed(get().S)
+        set({ libraryStatus: 'ready' })
+      } catch (err) {
+        if (request !== libraryRequest || get().user?.id !== owner) return
+        if (err.status === 401) {
+          hasLibrary = false
+          registerLibrary(null)
+        }
+        set({ libraryStatus: err.status === 404 ? 'idle' : 'error' })
+      }
+    },
+
     setUser(u) {
+      if (!u || get().user?.id !== u.id) {
+        libraryRequest++
+        hasLibrary = false
+        registerLibrary(null)
+        localStorage.removeItem(DEFINITIONS)
+      }
       if (u) {
         let previous = null
         try { previous = JSON.parse(localStorage.getItem('gym_user')) } catch { /* ignore */ }
@@ -130,7 +185,8 @@ export const useStore = create((set, get) => {
         localStorage.setItem(OWNER_KEY, u.id)
         localStorage.removeItem('gym_guest')
       } else localStorage.removeItem('gym_user')
-      set({ user: u })
+      set({ user: u, libraryStatus: 'idle' })
+      if (u) get().refreshLibrary()
     },
 
     async pushState() {

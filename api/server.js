@@ -11,6 +11,7 @@ import {
 import webpush from 'web-push';
 import { createAttemptLimiter, isPasswordHashValid, parsePasswordUsers, verifyPassword } from './password-auth.js';
 import { acceptedState, incomingStateIsStale } from './state-sync.js';
+import { exerciseRoutes } from './exercise-library.js';
 
 const PORT = +(process.env.PORT || 3000);
 const DATA = process.env.DATA_DIR || '/data';
@@ -296,6 +297,7 @@ setInterval(() => { for (const [k, v] of presence) if (Date.now() - v.updatedAt 
 
 /* ---------- routes ---------- */
 const routes = {
+  ...exerciseRoutes(DATA, readSession, json),
   'GET /api/health': async (req, res) => json(res, 200, { ok: true, users: db.users.length }),
 
   // Public config the login screen needs before anyone is signed in.

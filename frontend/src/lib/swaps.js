@@ -44,7 +44,7 @@ const FAMILY = { press: 'push', dip: 'push', pushup: 'push', pulldown: 'vpull', 
 
 /** The movement an exercise name describes, plus its bench angle where that matters. */
 export function movementOf(ex) {
-  const n = String((ex && ex.n) || '').toLowerCase()
+  const n = String(ex?.library?.original || ex?.n || '').toLowerCase()
   const hit = PATTERNS.find(([, re]) => re.test(n))
   const angle = /incline/.test(n) ? 'incline' : /decline/.test(n) ? 'decline' : 'flat'
   return { pattern: hit ? hit[0] : 'other', angle }
