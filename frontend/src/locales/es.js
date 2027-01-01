@@ -494,6 +494,7 @@ export default {
   'FitNotes, Strong, Hevy — or body weight from Apple Health': 'FitNotes, Strong, Hevy — o peso corporal de Apple Health',
   'Import from {0}': 'Importar de {0}',
   'Import history': 'Importar historial',
+  'Weekly average': 'Promedio semanal',
   'Weigh-ins': 'Pesajes',
   'Exercises matched': 'Ejercicios reconocidos',
   'Added as your own': 'Añadidos como propios',
